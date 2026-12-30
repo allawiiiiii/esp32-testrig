@@ -1,0 +1,14 @@
+# Wifi-uppgifter, se scanner/secrets.example.h
+secrets.h
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Arduino
+build/
+
+# Windows
+Thumbs.db
+desktop.ini
