@@ -17,22 +17,37 @@ class FakeCar:
         self.reply = None    # send this instead of the rpm
         self.silent = False  # never answer
         self.delay = 0       # wait this many seconds, one time
+        self.search = 0      # seconds to find the protocol after connecting
+        self.connections = []
         self.server = socket.create_server(("0.0.0.0", 35000))
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
         while True:
             conn, _ = self.server.accept()
+            self.connections.append(conn)
             threading.Thread(target=self.talk, args=(conn,), daemon=True).start()
+
+    def hang_up(self):
+        for conn in self.connections:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self.connections.clear()
 
     def talk(self, conn):
         cmd = b""
+        searched = False
         try:
             while b := conn.recv(1):
                 if b != b"\r":
                     cmd += b
                     continue
                 answer = self.answer(cmd)
+                if cmd.startswith(b"01") and not searched:
+                    searched = True
+                    time.sleep(self.search)
                 cmd = b""
                 if self.silent:
                     continue
@@ -110,3 +125,16 @@ def test_late_answer_is_ignored(car, board):
     car.rpm = 2000
     assert not wait_for(board, "Varvtal: 1111", seconds=5)
     assert wait_for(board, "Varvtal: 2000")
+
+
+def test_slow_protocol_search(car, board):
+    """A real adapter can need several seconds before its first answer."""
+    car.reply = None
+    car.rpm = 1700
+    car.search = 8
+    car.hang_up()
+    try:
+        assert wait_for(board, "Adapter: ...")
+        assert wait_for(board, "Varvtal: 1700", seconds=40)
+    finally:
+        car.search = 0
