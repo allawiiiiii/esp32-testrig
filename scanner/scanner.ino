@@ -22,12 +22,12 @@ void show(const String& title, const String& value) {
 }
 
 // Skickar ett kommando och laser tills adaptern svarar med >
-String ask(const String& cmd) {
+String ask(const String& cmd, unsigned long timeout = 5000) {
   while (client.available()) client.read();
   client.print(cmd + "\r");
   String reply;
   unsigned long start = millis();
-  while (millis() - start < 5000) {
+  while (millis() - start < timeout) {
     while (client.available()) {
       char c = client.read();
       if (c == '>') return reply;
@@ -73,6 +73,8 @@ void loop() {
     ask("ATZ");
     ask("ATE0");
     ask("ATSP0");
+    ask("0100", 15000);  // the first question makes the adapter search for the protocol
+    if (!client.connected()) return;
   }
   int rpm = readRpm();
   show("Varvtal", rpm < 0 ? String("--") : String(rpm));
