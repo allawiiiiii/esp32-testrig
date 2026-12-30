@@ -14,7 +14,9 @@ class FakeCar:
 
     def __init__(self):
         self.rpm = 0
-        self.reply = None
+        self.reply = None    # send this instead of the rpm
+        self.silent = False  # never answer
+        self.delay = 0       # wait this many seconds, one time
         self.server = socket.create_server(("0.0.0.0", 35000))
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -30,8 +32,14 @@ class FakeCar:
                 if b != b"\r":
                     cmd += b
                     continue
-                conn.sendall(self.answer(cmd).encode() + b"\r\r>")
+                answer = self.answer(cmd)
                 cmd = b""
+                if self.silent:
+                    continue
+                if self.delay:
+                    seconds, self.delay = self.delay, 0
+                    time.sleep(seconds)
+                conn.sendall(answer.encode() + b"\r\r>")
         except OSError:
             pass
 
@@ -66,6 +74,7 @@ def wait_for(board, text, seconds=30):
 
 @pytest.mark.parametrize("rpm", [800, 2000, 3500])
 def test_board_shows_correct_rpm(car, board, rpm):
+    car.reply = None
     car.rpm = rpm
     assert wait_for(board, f"Varvtal: {rpm}")
 
@@ -76,3 +85,28 @@ def test_bad_answer_shows_dashes(car, board, reply):
     wait_for(board, "finns inte", seconds=3)  # let old answers pass
     line = board.readline().decode(errors="ignore").strip()
     assert line == "Varvtal: --"
+
+
+def test_silent_car_shows_dashes(car, board):
+    car.reply = None
+    car.rpm = 1500
+    assert wait_for(board, "Varvtal: 1500")
+
+    car.silent = True
+    try:
+        assert wait_for(board, "Varvtal: --")
+    finally:
+        car.silent = False
+
+
+def test_late_answer_is_ignored(car, board):
+    car.reply = None
+    car.rpm = 1111
+    assert wait_for(board, "Varvtal: 1111")
+
+    car.delay = 6  # the board gives up after 5 seconds
+    assert wait_for(board, "Varvtal: --")
+
+    car.rpm = 2000
+    assert not wait_for(board, "Varvtal: 1111", seconds=5)
+    assert wait_for(board, "Varvtal: 2000")
