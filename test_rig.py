@@ -15,6 +15,7 @@ class FakeCar:
     def __init__(self):
         self.rpm = 0
         self.reply = None    # send this instead of the rpm
+        self.codes = "43 00"  # answer to 03, no fault codes
         self.silent = False  # never answer
         self.delay = 0       # wait this many seconds, one time
         self.search = 0      # seconds to find the protocol after connecting
@@ -64,6 +65,8 @@ class FakeCar:
                 return self.reply
             raw = self.rpm * 4
             return f"41 0C {raw // 256:02X} {raw % 256:02X}"
+        if cmd == b"03":
+            return self.codes
         return "OK"
 
 
@@ -138,3 +141,21 @@ def test_slow_protocol_search(car, board):
         assert wait_for(board, "Varvtal: 1700", seconds=40)
     finally:
         car.search = 0
+
+
+@pytest.mark.parametrize("reply, shown", [
+    ("43 00", "inga"),
+    ("43 02 03 00 01 33", "P0300 P0133"),
+    ("43 00\r43 01 C1 00", "U0100"),  # two control units answer
+    ("43 02 03 00", "--"),            # says two codes, contains one
+    ("NO DATA", "--"),
+])
+def test_fault_codes(car, board, reply, shown):
+    car.reply = None
+    car.codes = reply
+    car.hang_up()  # the codes are read once after connecting
+    try:
+        assert wait_for(board, "Adapter: ...")
+        assert wait_for(board, f"Felkoder: {shown}")
+    finally:
+        car.codes = "43 00"
