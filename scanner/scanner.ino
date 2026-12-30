@@ -35,6 +35,7 @@ String ask(const String& cmd) {
     }
     delay(1);
   }
+  client.stop();  // too late: a slow answer must not reach the next question
   return "";
 }
 
